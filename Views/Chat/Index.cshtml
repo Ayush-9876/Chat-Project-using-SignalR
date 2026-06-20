@@ -1,0 +1,212 @@
+﻿<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+@{
+    string username = ViewBag.Username;
+}
+
+<div class="container-fluid">
+    <div class="row vh-100">
+
+       
+        <div class="col-md-3 bg-light p-2">
+
+            <h5>Online Users</h5>
+            <ul id="userList" class="list-group"></ul>
+
+            <hr>
+
+            <h5>Group Chat</h5>
+
+            <input id="groupInput" class="form-control mb-2" placeholder="Group Name">
+
+            <button id="joinGroupBtn" class="btn btn-primary w-100 mb-2">
+                Join Group
+            </button>
+
+            <ul id="groupList" class="list-group"></ul>
+
+        </div>
+
+        <div class="col-md-9 p-2" style="width:60%;float:right;margin-bottom:100px;">
+
+            <h5 id="chatTitle">Chat Window</h5>
+
+            <div id="chatWindow"
+                 style="height:70vh; overflow-y:auto; border:1px solid #ccc; padding:10px;">
+            </div>
+
+            <hr>
+
+            <input id="privateUser" class="form-control mb-2" placeholder="Private Username">
+
+            <input id="messageInput" class="form-control mb-2" placeholder="Message">
+
+            <button id="sendPrivateBtn" class="btn btn-success mb-2">
+                Send Private
+            </button>
+
+            <button id="sendGroupBtn" class="btn btn-warning">
+                Send Group
+            </button>
+
+        </div>
+
+    </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.5/signalr.min.js"></script>
+
+<script>
+
+const currentUser = '@username';
+
+let selectedUser = "user1";    
+let skipPrivate = 0;       
+
+let connection = new signalR.HubConnectionBuilder()
+    .withUrl("/chatHub?username=" + currentUser)
+    .build();
+
+
+connection.on("OnlineUsers", function (users) {
+    $("#userList").empty();
+    
+    users.forEach(u => {
+        $("#userList").append(`<li class="list-group-item user-item">${u}</li>`);
+    });
+    connection.invoke("LoadPrivateMessages", currentUser, selectedUser, 0);
+});
+
+
+$("#userList").on("click", ".user-item", function () {
+
+    selectedUser = $(this).text();
+    $("#privateUser").val(selectedUser);
+    skipPrivate = 0;
+
+    connection.invoke("LoadPrivateMessages", currentUser, selectedUser, 0);
+});
+
+
+connection.on("ReceiveMessage", function (sender, receiver, message, time) {
+
+    $("#chatWindow").append(`
+        <div style="border-bottom:1px solid #ddd; padding:5px;">
+            <b>${sender}</b> → ${receiver}<br>
+            ${message}<br>
+            <small>${time}</small>
+        </div>
+    `);
+
+    scrollDown();
+});
+
+
+connection.on("ReceiveGroupMessage", function (sender, group, message, time) {
+
+    $("#chatWindow").append(`
+        <div style="background:#f1f1f1; padding:5px; margin:5px 0;">
+            <b>${sender}</b> [${group}]<br>
+            ${message}<br>
+            <small>${time}</small>
+        </div>
+    `);
+
+    scrollDown();
+});
+
+
+connection.on("LoadPrivateMessages", function (messages) {
+
+    console.log("RECEIVED MESSAGES:", messages);
+
+    $("#chatWindow").html("");
+
+    messages.forEach(m => {
+
+        $("#chatWindow").append(`
+            <div>
+                <b>${m.senderId ?? m.SenderId}</b> → ${m.receiverId ?? m.ReceiverId}<br>
+                ${m.message ?? m.Message}<br>
+                <small>${m.sentAt ?? m.SentAt}</small>
+            </div>
+            <hr>
+        `);
+    });
+
+    scrollDown();
+});
+
+
+connection.on("LoadGroupMessages", function (messages) {
+
+    $("#chatWindow").html("");
+
+    messages.forEach(m => {
+        $("#chatWindow").append(`
+            <div style="background:#eee; padding:5px;">
+                <b>${m.senderId}</b><br>
+                ${m.message}<br>
+                <small>${m.sentAt}</small>
+            </div>
+            <hr>
+        `);
+    });
+
+    scrollDown();
+});
+
+
+connection.start().then(() => {
+    console.log("Connected");
+});
+
+
+$("#sendPrivateBtn").click(function () {
+
+    let receiver = $("#privateUser").val();
+    let msg = $("#messageInput").val();
+
+    if (receiver === "" || msg === "") return;
+
+    connection.invoke("SendMessage", currentUser, receiver, msg);
+
+    $("#messageInput").val('');
+});
+
+
+$("#joinGroupBtn").click(function () {
+
+    let group = $("#groupInput").val();
+
+    if (group === "") return;
+
+    connection.invoke("CreateGroup", group);
+    connection.invoke("JoinGroup", group);
+
+    $("#groupList").append(`<li class="list-group-item">${group}</li>`);
+});
+
+
+$("#sendGroupBtn").click(function () {
+
+    let group = $("#groupInput").val();
+    let msg = $("#messageInput").val();
+
+    if (group === "" || msg === "") return;
+
+    connection.invoke("SendGroupMessage", group, currentUser, msg);
+
+    $("#messageInput").val('');
+});
+
+
+function scrollDown() {
+    //$("#chatWindow").scrollTop($("#chatWindow")[0].scrollHeight);
+    setTimeout(() => {
+    let chat = document.getElementById("chatWindow");
+    chat.scrollTop = chat.scrollHeight;
+    }, 50);
+}
+
+</script>
